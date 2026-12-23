@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Device Verification</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body {
+      background: #0b0f19;
+      color: #e2e8f0;
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .card {
+      width: 100%;
+      max-width: 390px;
+      background: #131b2e;
+      border: 1px solid #1e293b;
+      border-radius: 20px;
+      padding: 28px 22px;
+      text-align: center;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+    .shield {
+      width: 72px;
+      height: 72px;
+      margin: 0 auto 18px;
+      border-radius: 50%;
+      background: rgba(56, 189, 248, 0.12);
+      border: 2px solid #38bdf8;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 32px;
+      box-shadow: 0 0 25px rgba(56, 189, 248, 0.25);
+    }
+    .shield.ok {
+      background: rgba(34, 197, 94, 0.15);
+      border-color: #22c55e;
+      box-shadow: 0 0 25px rgba(34, 197, 94, 0.3);
+    }
+    h1 { font-size: 20px; font-weight: 700; margin-bottom: 6px; color: #f8fafc; }
+    p.sub { font-size: 13px; color: #94a3b8; margin-bottom: 20px; }
+    .progress-wrap {
+      width: 100%;
+      height: 8px;
+      background: #0f172a;
+      border-radius: 99px;
+      overflow: hidden;
+      margin-bottom: 18px;
+    }
+    .progress-bar {
+      width: 0%;
+      height: 100%;
+      background: linear-gradient(90deg, #38bdf8, #818cf8);
+      transition: width 0.35s ease;
+    }
+    .checks {
+      text-align: left;
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      border-radius: 14px;
+      padding: 12px 14px;
+      margin-bottom: 20px;
+      font-size: 13px;
+    }
+    .check-row {
+      display: flex;
+      justify-content: space-between;
+      padding: 7px 0;
+      border-bottom: 1px solid #1e293b;
+    }
+    .check-row:last-child { border-bottom: none; }
+    .label { color: #cbd5e1; }
+    .val { color: #38bdf8; font-weight: 600; font-size: 12px; }
+    .val.done { color: #22c55e; }
+    .val.fail { color: #ef4444; }
+    .btn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 12px;
+      background: linear-gradient(90deg, #2563eb, #38bdf8);
+      color: #fff;
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; }
+    .hash {
+      margin-top: 14px;
+      font-size: 11px;
+      color: #64748b;
+      word-break: break-all;
+      font-family: monospace;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <div id="shield" class="shield">🛡️</div>
+    <h1 id="title">Security Verification</h1>
+    <p id="sub" class="sub">Hardware &amp; device integrity check</p>
+
+    <div class="progress-wrap"><div id="bar" class="progress-bar"></div></div>
+
+    <div class="checks">
+      <div class="check-row"><span class="label">WebGL / GPU Check</span><span id="c1" class="val">Pending</span></div>
+      <div class="check-row"><span class="label">Canvas Fingerprint</span><span id="c2" class="val">Pending</span></div>
+      <div class="check-row"><span class="label">Hardware Specs</span><span id="c3" class="val">Pending</span></div>
+      <div class="check-row"><span class="label">Bot / Automation</span><span id="c4" class="val">Pending</span></div>
+    </div>
+
+    <button id="verifyBtn" class="btn" onclick="startScan()">Start Verification</button>
+    <div id="hashOut" class="hash"></div>
+  </div>
+
+  <script>
+    const tg = window.Telegram ? window.Telegram.WebApp : null;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+    async function sha256(str) {
+      const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+      return Array.from(new Uint8Array(buf)).map(b => b.toString(16).padStart(2, "0")).join("");
+    }
+
+    function getGPU() {
+      try {
+        const c = document.createElement("canvas");
+        const gl = c.getContext("webgl") || c.getContext("experimental-webgl");
+        if (!gl) return "no-webgl";
+        const ext = gl.getExtension("WEBGL_debug_renderer_info");
+        return ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : "webgl-ok";
+      } catch { return "err"; }
+    }
+
+    function getCanvasHash() {
+      const c = document.createElement("canvas");
+      c.width = 200; c.height = 40;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "#0ea5e9";
+      ctx.fillRect(0, 0, 200, 40);
+      ctx.fillStyle = "#fff";
+      ctx.font = "16px Arial";
+      ctx.fillText("device-verify-fp", 10, 25);
+      return c.toDataURL();
+    }
+
+    async function startScan() {
+      const btn = document.getElementById("verifyBtn");
+      const bar = document.getElementById("bar");
+      const shield = document.getElementById("shield");
+      btn.disabled = true;
+      btn.textContent = "Scanning Device...";
+
+      const gpu = getGPU();
+      document.getElementById("c1").textContent = "Verified ✓";
+      document.getElementById("c1").className = "val done";
+      bar.style.width = "25%";
+      await sleep(500);
+
+      const canvasFp = getCanvasHash();
+      document.getElementById("c2").textContent = "Verified ✓";
+      document.getElementById("c2").className = "val done";
+      bar.style.width = "50%";
+      await sleep(500);
+
+      const hw = [
+        navigator.hardwareConcurrency || 0,
+        navigator.deviceMemory || 0,
+        screen.width + "x" + screen.height,
+        screen.colorDepth,
+        Intl.DateTimeFormat().resolvedOptions().timeZone,
+        navigator.language
+      ].join("|");
+      document.getElementById("c3").textContent = "Verified ✓";
+      document.getElementById("c3").className = "val done";
+      bar.style.width = "75%";
+      await sleep(500);
+
+      const isBot = Boolean(navigator.webdriver);
+      const c4 = document.getElementById("c4");
+      if (isBot) {
+        c4.textContent = "Blocked ✕";
+        c4.className = "val fail";
+        document.getElementById("title").textContent = "Verification Failed";
+        btn.textContent = "Automation Detected";
+        return;
+      }
+      c4.textContent = "Clean ✓";
+      c4.className = "val done";
+      bar.style.width = "100%";
+
+      const deviceId = await sha256(gpu + "||" + canvasFp + "||" + hw);
+      shield.classList.add("ok");
+      shield.textContent = "✅";
+      document.getElementById("title").textContent = "Device Verified";
+      document.getElementById("sub").textContent = "Hardware signature confirmed";
+      document.getElementById("hashOut").textContent = "ID: " + deviceId.slice(0, 32);
+      btn.textContent = "Continue to Bot";
+      btn.disabled = false;
+
+      btn.onclick = () => {
+        const payload = JSON.stringify({
+          action: "device_verified",
+          device_id: deviceId,
+          gpu: gpu.slice(0, 60),
+          ts: Math.floor(Date.now() / 1000)
+        });
+        if (tg) {
+          tg.sendData(payload);
+          tg.close();
+        }
+      };
+    }
+  </script>
+</body>
+</html>
